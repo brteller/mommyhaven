@@ -1,6 +1,6 @@
 {
-  "short_name": "Bella Valencia",
-  "name": "Bella Valencia | The Best Only Fans Creator",
+  "short_name": "Mommy Haven",
+  "name": "Mommy Haven | Support for Mothers in Philadelphia",
   "icons": [
     {
       "src": "favicon.png",
@@ -20,6 +20,6 @@
   ],
   "start_url": ".",
   "display": "standalone",
-  "theme_color": "#000000",
-  "background_color": "#ffffff"
+  "theme_color": "#7A2E5D",
+  "background_color": "#FBF7F2"
 }

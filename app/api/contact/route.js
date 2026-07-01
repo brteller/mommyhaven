@@ -1,24 +1,24 @@
+// Handles all form submissions (contact, volunteer, donation, newsletter).
+//
+// Behaviour:
+//   1. Optionally verifies Google reCAPTCHA v3 (only if RECAPTCHA_SECRET_KEY is set).
+//   2. Forwards the submission as JSON to CONTACT_WEBHOOK_URL if configured
+//      (e.g. a Zapier/Make webhook, an email service, or your own endpoint).
+//   3. Always logs the submission on the server and returns { ok: true } so the
+//      forms work out of the box in development, even with no backend connected.
+//
+// To capture leads, set CONTACT_WEBHOOK_URL in your environment (see .env.example).
+
 const CONTACT_WEBHOOK = process.env.CONTACT_WEBHOOK_URL;
-const SALESFORCE_WEBHOOK = process.env.SALESFORCE_WEBHOOK_URL;
-const PARDOT_FORM_ACTION =
-  process.env.PARDOT_FORM_ACTION || 'https://campaign.ivoclar.com/l/794073/2025-04-07/489ns7';
 const RECAPTCHA_SECRET_KEY = process.env.RECAPTCHA_SECRET_KEY;
 const RECAPTCHA_MIN_SCORE = parseFloat(process.env.RECAPTCHA_MIN_SCORE || '0.5');
-const RECAPTCHA_EXPECTED_ACTION = process.env.RECAPTCHA_EXPECTED_ACTION || 'lead_capture';
 
 async function verifyRecaptcha(token, remoteIp) {
-  if (!RECAPTCHA_SECRET_KEY) {
-    console.error('RECAPTCHA_SECRET_KEY is not configured');
-    return { success: false, error: 'captcha-not-configured' };
-  }
-  if (!token || typeof token !== 'string') {
-    return { success: false, error: 'missing-token' };
-  }
+  // If no secret is configured, skip verification (forms still work).
+  if (!RECAPTCHA_SECRET_KEY) return { success: true, skipped: true };
+  if (!token) return { success: false, error: 'missing-token' };
 
-  const params = new URLSearchParams({
-    secret: RECAPTCHA_SECRET_KEY,
-    response: token,
-  });
+  const params = new URLSearchParams({ secret: RECAPTCHA_SECRET_KEY, response: token });
   if (remoteIp) params.append('remoteip', remoteIp);
 
   try {
@@ -28,51 +28,15 @@ async function verifyRecaptcha(token, remoteIp) {
       body: params.toString(),
     });
     const data = await res.json();
-
-    if (!data.success) {
-      return {
-        success: false,
-        error: 'verification-failed',
-        codes: data['error-codes'] || [],
-      };
-    }
-
-    // For reCAPTCHA v3 the response includes a score (0.0 - 1.0) and an action.
+    if (!data.success) return { success: false, error: 'verification-failed' };
     if (typeof data.score === 'number' && data.score < RECAPTCHA_MIN_SCORE) {
       return { success: false, error: 'low-score', score: data.score };
     }
-
-    if (
-      RECAPTCHA_EXPECTED_ACTION &&
-      data.action &&
-      data.action !== RECAPTCHA_EXPECTED_ACTION
-    ) {
-      return { success: false, error: 'action-mismatch', action: data.action };
-    }
-
-    return { success: true, score: data.score, action: data.action };
+    return { success: true, score: data.score };
   } catch (err) {
     console.error('reCAPTCHA verification error:', err);
     return { success: false, error: 'verification-error' };
   }
-}
-
-function buildFormEncodedBody(formData) {
-  const body = new URLSearchParams();
-  Object.entries(formData).forEach(([key, value]) => {
-    if (value === undefined || value === null) return;
-    if (Array.isArray(value)) {
-      value.forEach((item) => {
-        if (item !== undefined && item !== null) body.append(key, String(item));
-      });
-    } else if (typeof value === 'boolean') {
-      // Match the original Pardot form, which sent checkbox values as the string "true"
-      if (value) body.append(key, 'true');
-    } else {
-      body.append(key, String(value));
-    }
-  });
-  return body;
 }
 
 export async function POST(request) {
@@ -87,72 +51,39 @@ export async function POST(request) {
 
     const verification = await verifyRecaptcha(recaptchaToken, remoteIp);
     if (!verification.success) {
-      console.warn('reCAPTCHA verification rejected:', verification);
-      return new Response(
-        JSON.stringify({ ok: false, error: 'captcha-failed', detail: verification.error }),
-        { status: 400, headers: { 'Content-Type': 'application/json' } },
-      );
+      return Response.json({ ok: false, error: 'captcha-failed' }, { status: 400 });
     }
 
-    // Forward to Pardot (which syncs to Salesforce) as form-urlencoded.
-    if (PARDOT_FORM_ACTION) {
+    const submission = {
+      ...formData,
+      submittedAt: new Date().toISOString(),
+      formType: formData.formType || 'contact',
+    };
+
+    // Server-side record (visible in your hosting logs).
+    console.log('[Mommy Haven form submission]', submission);
+
+    // Forward to your webhook / CRM if configured.
+    if (CONTACT_WEBHOOK) {
       try {
-        const pardotBody = buildFormEncodedBody(formData);
-        const pardotRes = await fetch(PARDOT_FORM_ACTION, {
+        const res = await fetch(CONTACT_WEBHOOK, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: pardotBody.toString(),
-          // Pardot form handlers typically respond with a 302 redirect to a thank-you page.
-          // We don't want to follow it; we just want to know it accepted the submission.
-          redirect: 'manual',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(submission),
         });
-        // Accept 2xx and 3xx as success. 0 status can occur with manual redirects in some runtimes.
-        if (pardotRes.status !== 0 && pardotRes.status >= 400) {
-          console.error('Pardot submission failed:', { status: pardotRes.status });
-          return new Response(
-            JSON.stringify({ ok: false, target: 'pardot' }),
-            { status: 502, headers: { 'Content-Type': 'application/json' } },
-          );
+        if (!res.ok) {
+          console.error('Webhook forward failed:', res.status);
+          return Response.json({ ok: false, error: 'forward-failed' }, { status: 502 });
         }
       } catch (err) {
-        console.error('Pardot submission threw:', err);
-        return new Response(
-          JSON.stringify({ ok: false, target: 'pardot' }),
-          { status: 502, headers: { 'Content-Type': 'application/json' } },
-        );
+        console.error('Webhook forward threw:', err);
+        return Response.json({ ok: false, error: 'forward-error' }, { status: 502 });
       }
     }
 
-    // Optional additional webhooks (JSON). Preserved from the original behavior.
-    const targets = [
-      { url: CONTACT_WEBHOOK, name: 'contact_webhook' },
-      { url: SALESFORCE_WEBHOOK, name: 'salesforce_webhook' },
-    ].filter((target) => Boolean(target.url));
-
-    for (const target of targets) {
-      const res = await fetch(target.url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
-      });
-      if (!res.ok) {
-        console.error('Contact forward failed:', { target: target.name, status: res.status });
-        return new Response(
-          JSON.stringify({ ok: false, target: target.name }),
-          { status: 502, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-    }
-
-    return new Response(
-      JSON.stringify({ ok: true, score: verification.score }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } },
-    );
+    return Response.json({ ok: true });
   } catch (e) {
     console.error(e);
-    return new Response(
-      JSON.stringify({ ok: false }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } },
-    );
+    return Response.json({ ok: false }, { status: 500 });
   }
 }

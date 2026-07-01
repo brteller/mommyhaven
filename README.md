@@ -1,99 +1,145 @@
-# ivoclar-de-combined
+# Mommy Haven
 
-Germany Ivoclar landing-page build — **Combined — PrograMill 7 + IPS e.max Zirconia**.
+Website for **Mommy Haven** — safe transitional housing and holistic support helping mothers
+in the Philadelphia area reunite with their children.
 
-Based on `ivoclar-next` (Tetric build). This version's ColdStart default category is `(none — shows combined/cross-linked content)`.
-Content starts in English for review with the German team; target audience is dental **labs**, not dentists.
+> Reunite. Restore. Rise.
 
-Configure in `.env` / `.env.local`: `API_KEY_SECRET` (ColdStart key) and `DEFAULT_CATEGORY`.
+Built with **Next.js 15 (App Router)**, **React 19**, and **Tailwind CSS**.
 
 ---
 
-# ivoclar-reat
+## 1. Editing the website content (no coding needed)
 
-Next.js app for Tetric / Ivoclar product pages (dynamic content from the page API).
+Almost everything on the site — page text, programs, impact points, news posts, contact
+details, footer links — lives in **one file**:
 
-## Available Scripts
+```
+lib/content.js
+```
 
-In the project directory, you can run:
+Open it, change the text between the quotes `"..."`, save, and redeploy (or push to GitHub).
+The file is fully commented to show you where each piece goes.
 
-### `npm run dev`
+### Add a news post
+In `lib/content.js`, find the `NEWS` list and copy an existing `{ ... }` block to the **top**
+of the list, then edit it:
 
-Runs the app in development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+```js
+{
+  slug: 'our-spring-open-house',                 // becomes /news/our-spring-open-house
+  title: 'Our Spring Open House',
+  date: '2026-05-15',
+  author: 'Mommy Haven',
+  image: 'https://.../photo.jpg',                // a link, or a file in /public/images
+  excerpt: 'A short one-line summary for the news list.',
+  body: `
+    <p>Write your story here. You can use paragraphs,</p>
+    <h3>Sub-headings</h3>
+    <ul><li>and bullet points.</li></ul>
+  `,
+},
+```
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+### Edit programs, impact, or any page
+Each page has its own clearly-labeled section in `lib/content.js`
+(`HOME`, `ABOUT`, `PROGRAMS`, `IMPACT`, `GET_INVOLVED`, `DONATE`, `VOLUNTEER`, `CONTACT`).
+Edit the text and it updates on the site.
 
-### `npm test`
+### Swap images
+Use any `https://` image link, **or** drop a file into `public/images/` and reference it
+as `/images/your-file.jpg`.
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+---
 
-### `npm run build`
+## 2. Pages
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+| Page | Route | Editable content |
+|------|-------|------------------|
+| Home | `/` | `HOME` |
+| About | `/about` | `ABOUT` |
+| Programs | `/programs` | `PROGRAMS` |
+| Impact | `/impact` | `IMPACT` |
+| Get Involved | `/get-involved` | `GET_INVOLVED` |
+| Donate | `/donate` | `DONATE` |
+| Volunteer | `/volunteer` | `VOLUNTEER` |
+| News (list + posts) | `/news`, `/news/[slug]` | `NEWS` |
+| Contact | `/contact` | `CONTACT` |
+| ColdStart SEO landers | `/[program]`, `/[region]/...` | powered by ColdStart (below) |
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+---
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+## 3. ColdStart SEO landing pages (preserved)
 
-### `npm run eject`
+This project keeps the **ColdStart** integration in place. It generates programmatic,
+search-optimized landing pages that target **program types** (e.g. transitional housing,
+recovery housing) and **Philadelphia-area regions** (halfway-home searches, neighborhoods).
 
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
+- The data layer is `lib/api.js` (`fetchPageData`) — unchanged ColdStart client.
+- The dynamic routes `app/[slug1]/[slug2]/[slug3]/[slug4]` render these landers via
+  `components/PageRenderer.js` (re-skinned in Mommy Haven branding).
+- SEO metadata is generated in `lib/creator.js`.
+- Footer links to a handful of these landers are configured in `lib/content.js` under
+  `SEO_LANDERS` (edit the labels/URLs there).
 
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+**To make these pages show Mommy Haven content**, you need a Mommy Haven ColdStart account:
+1. In ColdStart, create your **categories** (program types) and **locations**
+   (Philadelphia neighborhoods / PA regions). Their slugs become the page URLs.
+2. Put your ColdStart key in `.env.local` as `API_KEY_SECRET`.
+3. Make sure the URLs in `SEO_LANDERS` (in `lib/content.js`) match the slugs you created.
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
+Until a Mommy Haven ColdStart key is connected, these lander URLs show a graceful branded
+fallback. The main site (Home, About, Programs, etc.) does **not** depend on ColdStart.
 
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
+---
 
-## Learn More
+## 4. Forms
 
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
+Contact, Volunteer, Donation, and Newsletter forms all post to `app/api/contact/route.js`.
+By default submissions are logged on the server and the form shows a success message.
+To capture leads, set `CONTACT_WEBHOOK_URL` (Zapier/Make/email API/your endpoint) — see
+`.env.example`.
 
-To learn React, check out the [React documentation](https://reactjs.org/).
+**Donations:** the donate form currently records intent to give. To take card payments,
+connect a processor (Stripe Payment Link, PayPal, or Donorbox) and either set
+`NEXT_PUBLIC_DONATE_URL` or replace `components/DonateForm.js` with the processor's embed.
 
-### Code Splitting
+---
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
+## 5. Run locally
 
-### Analyzing the Bundle Size
+```bash
+npm install
+cp .env.example .env.local   # then fill in values (all optional to start)
+npm run dev                  # http://localhost:3000
+```
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
+Build for production:
 
-### Making a Progressive Web App
+```bash
+npm run build
+npm run start
+```
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
+---
 
-### Advanced Configuration
+## 6. Deploy
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
+**Vercel (recommended)**
+1. Push this repo to GitHub.
+2. On [vercel.com](https://vercel.com) → **Add New Project** → import the repo.
+3. Add environment variables from `.env.example` (all optional to start).
+4. **Deploy.** Future pushes deploy automatically.
 
-### Deployment
+**Netlify** — connect the repo, build command `npm run build`, set the same env vars.
 
-To put the app on a live server:
+---
 
-**Vercel (recommended)**  
-1. Push the repo to GitHub/GitLab/Bitbucket.  
-2. Go to [vercel.com](https://vercel.com) → **Add New Project** → import this repo.  
-3. Add **Environment Variables**: `API_KEY_SECRET` (required), `CONTACT_WEBHOOK_URL` (optional), `NEXT_PUBLIC_SHOP_URL` (optional).  
-4. Click **Deploy**. Future pushes deploy automatically.
+## 7. Brand
 
-**Netlify**  
-1. Connect the repo at [netlify.com](https://netlify.com).  
-2. Build command: `npm run build` (or use Netlify’s Next.js plugin).  
-3. Set the same environment variables in Site settings.  
-4. Deploy.
+- **Plum** `#7A2E5D` (primary) · **Pink** `#E27AAE` (accent) · **Gold** `#E4B24A`
+- Backgrounds: **Cream** `#FBF7F2`, **Blush** `#FBEDF4`
+- Fonts: **Fraunces** (headings), **Nunito Sans** (body)
 
-**VPS / Node server**  
-1. On the server: `git clone <repo> && cd ivoclar-reat && npm ci`.  
-2. Set `API_KEY_SECRET` (and optional vars) in `.env.production` or your process manager.  
-3. Run `npm run build` then `npm run start`.  
-4. Expose port 3000 (or set `PORT`) and put Nginx/Caddy in front for HTTPS.
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+Colors are defined in `tailwind.config.js`; global styles and button classes in
+`app/globals.css`.
